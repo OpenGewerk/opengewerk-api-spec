@@ -24,10 +24,15 @@ permissions: {}
 jobs:
   security-review:
     name: Security-Review
-    uses: OpenGewerk/.github/.github/workflows/security-review.yml@b98002a04bf2707853e4215f580b44db63d08b27 # main
+    uses: OpenGewerk/.github/.github/workflows/security-review.yml@5d6e762bea67b198b60f2af08dcea328e511ded6 # main
+    # checks for the check run with the result, issues for the issues a pull
+    # request closes, which the review measures it against, and contents:
+    # write for the job that publishes, which closes the threads of earlier
+    # runs; the review itself reads with contents: read.
     permissions:
-      contents: read
+      checks: write
+      contents: write
       id-token: write
+      issues: read
       pull-requests: write
       security-events: write
-      statuses: write
