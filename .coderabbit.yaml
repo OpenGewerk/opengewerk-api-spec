@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# The settings of this repository for CodeRabbit, the same on a pull request and in
+# the CLI run before a push. This repository sets nothing of its own: everything
+# comes from the defaults of the organization (inheritance), which both read.
+inheritance: true
