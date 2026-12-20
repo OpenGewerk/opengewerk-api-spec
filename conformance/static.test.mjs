@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  contract, schemas, schemaFiles, operations, scopesOf, declaredScopes, validator, root,
+  contract, schemas, schemaFiles, operations, scopesOf, declaredScopes, isPublic, validator, root,
 } from './contract.mjs'
 
 test('every schema is valid JSON Schema 2020-12', () => {
@@ -95,8 +95,14 @@ test('every operation only asks for declared scopes', () => {
   }
 })
 
+test('only the token endpoint is answered without a token', () => {
+  const open = operations().filter(({ operation }) => isPublic(operation))
+  assert.deepEqual(open.map(({ method, path }) => `${method} ${path}`), ['post /token'])
+})
+
 test('every operation answers missing authentication and missing scope', () => {
   for (const { path, method, operation } of operations()) {
+    if (isPublic(operation)) continue
     const codes = Object.keys(operation.responses)
     assert.ok(codes.includes('401'), `${method.toUpperCase()} ${path}: 401 missing`)
     if (scopesOf(operation).length > 0) {
@@ -114,7 +120,8 @@ test('every operation says how it answers a malformed request', () => {
 
 test('writing operations require an Idempotency-Key', () => {
   for (const { path, method, operation } of operations()) {
-    if (method === 'get') continue
+    // A code is good once, and a renewal can be repeated until the new pair is used.
+    if (method === 'get' || isPublic(operation)) continue
     const refs = (operation.parameters ?? []).map((p) => p.$ref ?? '')
     assert.ok(
       refs.some((r) => r.endsWith('/IdempotencyKey')),
@@ -144,6 +151,16 @@ test('the scope mapping matches docs/scopes.md', () => {
       assert.ok(line.includes(scope), `scopes.md does not name ${scope} for ${path}`)
     }
   }
+})
+
+test('docs/scopes.md names no endpoint and no scope the contract does not have', () => {
+  const doc = readFileSync(join(root, 'docs', 'scopes.md'), 'utf8')
+  const known = operations().map(({ path, method }) => `${method.toUpperCase()} ${path}`)
+  const endpoints = [...doc.matchAll(/`((?:GET|POST|PUT|PATCH|DELETE) [^`]+)`/g)].map((match) => match[1])
+  const scopes = [...doc.matchAll(/^\| `([a-z]+:[a-z]+)` \|/gm)].map((match) => match[1])
+
+  assert.deepEqual(endpoints.filter((endpoint) => !known.includes(endpoint)), [])
+  assert.deepEqual(scopes.toSorted(), declaredScopes().toSorted())
 })
 
 test('docs/scopes.md names the security scheme the contract actually has', () => {

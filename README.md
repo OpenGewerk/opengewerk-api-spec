@@ -43,7 +43,7 @@ Solange die Hauptversion 0 ist, kann sich der Vertrag noch in jeder Nebenversion
 
 ## Konformitätstests
 
-Der Ordner `conformance/` enthält die Testsuite, mit der eine Implementierung gegen die Spezifikation geprüft wird. Der statische Teil hält den Vertrag mit sich selbst und mit `docs/scopes.md` zusammen und läuft in der CI bei jedem Push. Der Live-Teil prüft eine laufende Instanz: vorhandene Endpunkte, Pflichtfelder gegen die Schemas, Fehlercodes, Verhalten bei fehlendem Scope, ETag, Idempotenz und Versionsaushandlung. Solange niemand eine Instanz betreibt, läuft er gegen die mitgelieferte Attrappe. Einzelheiten in [`conformance/README.md`](conformance/README.md).
+Der Ordner `conformance/` enthält die Testsuite, mit der eine Implementierung gegen die Spezifikation geprüft wird. Der statische Teil hält den Vertrag mit sich selbst und mit `docs/scopes.md` zusammen und läuft in der CI bei jedem Push. Der Live-Teil prüft eine laufende Instanz: Verbindungsaufbau und Erneuerung des Tokens, vorhandene Endpunkte, Pflichtfelder gegen die Schemas, Fehlercodes, Verhalten bei fehlendem Scope, ETag, Idempotenz und Versionsaushandlung. Solange niemand eine Instanz betreibt, läuft er gegen die mitgelieferte Attrappe. Einzelheiten in [`conformance/README.md`](conformance/README.md).
 
 Verbindlich bleibt die OpenAPI-Datei. Die Suite prüft, ob eine Implementierung ihr folgt, sie ersetzt sie nicht.
 
@@ -69,7 +69,8 @@ Derselbe Aufruf läuft in der CI dieses Repositories bei jedem Push und jedem Pu
 - Alle Datums- und Zeitangaben folgen ISO 8601, ein Zeitpunkt steht immer in UTC.
 - Steuerschlüssel folgen der DATEV-Konvention, damit der spätere Export verlustfrei bleibt.
 - Listen sind paginiert, unterstützen ETag und `If-None-Match` für effizienten Sync.
-- Schreibende Aufrufe verlangen einen Idempotenz-Key.
+- Schreibende Aufrufe verlangen einen Idempotenz-Key, außer `POST /token`.
+- Verbunden wird mit einem Einladungscode des Mandanten über `POST /token`, nach OAuth 2.0.
 - Jede Antwort nennt im Kopf `X-OpenGewerk-Api-Version` die Version, die die Instanz bedient. Passt die Hauptversion des Hubs nicht dazu, antwortet sie mit HTTP 409 statt mit Daten, die er nicht lesen könnte.
 
 Verbindlich sind die Konventionen unter `x-conventions` in der OpenAPI-Datei, diese Liste ist ihre Kurzfassung.

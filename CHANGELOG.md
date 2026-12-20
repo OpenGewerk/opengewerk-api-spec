@@ -128,6 +128,29 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   hat überhaupt keine Abhängigkeiten mehr, damit fällt der ganze Teilbaum weg und die
   Sperre ist nicht umgangen, sondern gegenstandslos
 
+## [0.8.0] - 2026-12-20
+
+### Hinzugefügt
+
+- Der Verbindungsaufbau ist als `POST /token` beschrieben (#22): Einladungscode gegen Token nach OAuth 2.0, Erneuerung,
+  Ablauf nach 90 Tagen ohne Erneuerung, Sperre durch den Mandanten und eine Grenze gegen das Raten. Ein altes Paar gilt,
+  bis das neue benutzt wird, damit eine verlorene Antwort keine Verbindung kostet. Kommt der Einladungscode
+  oder der Erneuerungstoken eines verbrauchten oder ersetzten Paares noch einmal, sperrt die Instanz die Verbindung, denn jemand hat eine Kopie. Attrappe
+  und Konformitätstests prüfen den ganzen Weg. Warum: Phase 3 der Handwerkersoftware baut genau das, und der Vertrag kommt vor der Umsetzung.
+- Ein Beleg darf ohne Datei kommen (`files` ist dann leer). Warum: ein Betrieb kann eine Papierrechnung abtippen, ohne sie
+  zu fotografieren, und die Kanzlei soll ihre Werte trotzdem sehen.
+- Die Konformitätstests laufen auch gegen eine Instanz, die nur liest: Wer einen Scope für das Schreiben nicht vergibt,
+  antwortet mit 403 und nennt ihn, und der Test zum `Idempotency-Key` wird übersprungen.
+- Zwei optionale Köpfe sagen, wer anfragt: `X-Request-Id` und `X-OpenGewerk-User`. Warum: das Zugriffsprotokoll kannte
+  `request_id` und `user_reference` schon, aber kein Feld der Anfrage, aus dem sie kommen.
+- `GET /open-items` nimmt auf Wunsch einen Stichtag (`as_of`), ohne ihn gilt heute. Warum: zum Abschluss eines Monats
+  fragt die Kanzlei nach dem Stand am Monatsletzten, und `GET /balances` kannte das schon.
+
+### Entfernt
+
+- Der Scope `read:master` (#23). Warum: kein Endpunkt verlangte ihn, der Mandant hätte also etwas freigegeben, das niemand
+  abrufen kann. Er kommt zurück, sobald es einen Endpunkt für Stammdaten gibt; das bricht keinen Konsumenten.
+
 ## [0.7.0]
 
 ### Hinzugefügt

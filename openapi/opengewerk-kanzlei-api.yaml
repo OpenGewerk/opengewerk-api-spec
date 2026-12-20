@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: OpenGewerk Kanzlei-API
-  version: 0.7.0
+  version: 0.8.0
   summary: Schnittstelle zwischen einer OpenGewerk-Instanz und dem Kanzlei-Hub
   description: |
     Diese Spezifikation beschreibt die Endpunkte, die eine OpenGewerk-Instanz für
@@ -44,7 +44,9 @@ info:
       Nebenversion ändern, ein Vergleich allein der Null wäre bis dahin kein
       Vergleich.
     idempotency: >
-      Schreibende Aufrufe verlangen den Kopf Idempotency-Key. Ein wiederholter
+      Schreibende Aufrufe verlangen den Kopf Idempotency-Key, außer POST /token:
+      Ein Code gilt nur einmal, und eine Erneuerung lässt sich wiederholen, bis
+      das neue Paar benutzt wird. Ein wiederholter
       Aufruf mit demselben Schlüssel erzeugt keinen zweiten Datensatz, sondern
       liefert das Ergebnis des ersten. Derselbe Schlüssel mit einem abweichenden
       Körper wird mit HTTP 422 abgelehnt, und ein Schlüssel bleibt mindestens
@@ -62,6 +64,8 @@ security:
   - taxFirmToken: []
 
 tags:
+  - name: Connection
+    description: Verbindungsaufbau mit dem Einladungscode und Erneuerung des Tokens
   - name: Accounting
     description: Lesende Sicht auf Journal, Konten, Salden und offene Posten
   - name: Documents
@@ -76,6 +80,111 @@ tags:
     description: Betriebsprüfungs-Export und Zugriffsprotokoll
 
 paths:
+  /token:
+    post:
+      tags: [Connection]
+      operationId: issueToken
+      summary: Einladungscode gegen Token tauschen, Token erneuern
+      description: |
+        Der einzige Endpunkt ohne Bearer-Token. Er folgt OAuth 2.0 (RFC 6749,
+        Abschnitte 4.1.3, 5 und 6), damit ein Hub dafür eine fertige Bibliothek
+        nehmen kann: Formulardaten in der Anfrage, JSON in der Antwort, Fehler mit
+        dem Feld `error`.
+
+        **Verbinden.** Der Mandant erzeugt in seiner Instanz einen Einladungscode,
+        wählt dabei die Scopes und gibt Code und Adresse seiner Instanz an die
+        Kanzlei. Der Hub tauscht ihn mit `grant_type=authorization_code`. Ein Code
+        gilt einmal und höchstens 24 Stunden. Er trägt mindestens 128 Bit Zufall;
+        Groß- und Kleinschreibung, Leerzeichen und Bindestriche zählen nicht, denn
+        er wird auch abgetippt. Einen unbekannten, einen abgelaufenen und einen
+        verbrauchten Code beantwortet die Instanz gleich. Kommt ein eingelöster
+        Code vor seinem Ablauf noch einmal, kennen ihn zwei: Die Instanz sperrt
+        dann die Verbindung, die daraus entstand. Geht die Antwort auf das
+        Einlösen verloren, braucht der Hub deshalb einen neuen Code.
+
+        **Erneuern.** Der Zugriffstoken gilt höchstens eine Stunde. Mit
+        `grant_type=refresh_token` holt der Hub ein neues Paar. Das alte Paar gilt
+        weiter, bis der neue Zugriffstoken oder der neue Erneuerungstoken zum
+        ersten Mal benutzt wird. Danach ist es verbraucht.
+
+        Geht die Antwort verloren oder dauert sie zu lange, wiederholt der Hub den
+        Aufruf einfach. Er behält den Erneuerungstoken, mit dem er zuletzt
+        erneuert hat, bis ein Aufruf mit dem neuen Zugriffstoken gelungen ist, und
+        macht diesen Aufruf nach einer Wiederholung sofort, etwa
+        `GET /access-log`. Antwortet die Instanz darauf 401, hat eine verspätete
+        Anfrage das Paar ersetzt, und er erneuert noch einmal mit dem behaltenen.
+        Eine Anfrage, die erst danach ankommt, kann die Instanz von einer Kopie
+        nicht unterscheiden: Sie sperrt, und es braucht einen neuen Code.
+
+        Kommt der Erneuerungstoken eines verbrauchten Paares noch einmal, hat ihn
+        jemand kopiert, und die Instanz sperrt die Verbindung. Dasselbe gilt für
+        ein Paar, das ersetzt wurde, bevor es jemand benutzt hat: Es öffnet nichts
+        mehr, und sein Erneuerungstoken sperrt. Ein Hub erneuert deshalb
+        nacheinander, nie in zwei Prozessen zugleich.
+
+        **Ende.** Wird 90 Tage lang nicht erneuert, endet die Verbindung. Trennt
+        der Mandant sie, gilt das sofort: Jeder Endpunkt antwortet 401 und dieser
+        hier `invalid_grant`. Nach dem Ende und nach einer Sperre hilft nur ein
+        neuer Einladungscode.
+
+        Ändert der Mandant die Scopes, wirkt das auf den laufenden Token sofort,
+        ohne Erneuerung. Das Feld `scope` der nächsten Antwort nennt den neuen Stand.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: Ein neues Paar aus Zugriffstoken und Erneuerungstoken
+          headers:
+            X-OpenGewerk-Api-Version:
+              $ref: "#/components/headers/ApiVersion"
+            Cache-Control:
+              description: Immer `no-store`, kein Zwischenspeicher darf einen Token behalten.
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: |
+            Nicht ausgestellt. `invalid_grant` heißt: Der Code oder der
+            Erneuerungstoken gilt nicht oder nicht mehr.
+          headers:
+            X-OpenGewerk-Api-Version:
+              $ref: "#/components/headers/ApiVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenRefused"
+        "409":
+          $ref: "#/components/responses/ApiVersionIncompatible"
+        "429":
+          description: |
+            Zu viele Versuche. Die Instanz nimmt von einer Adresse höchstens zehn
+            abgelehnte Versuche in zehn Minuten an.
+          headers:
+            X-OpenGewerk-Api-Version:
+              $ref: "#/components/headers/ApiVersion"
+            Retry-After:
+              description: Sekunden, nach denen der nächste Versuch lohnt
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /periods:
     get:
       tags: [Periods]
@@ -90,6 +199,8 @@ paths:
         - taxFirmToken: [read:periods]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Year"
@@ -141,6 +252,8 @@ paths:
         - taxFirmToken: [read:ledger]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/From"
@@ -192,6 +305,8 @@ paths:
         - taxFirmToken: [read:ledger]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -241,6 +356,8 @@ paths:
         - taxFirmToken: [read:ledger]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/AsOf"
@@ -291,6 +408,15 @@ paths:
         - taxFirmToken: [read:ledger]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
+        - name: as_of
+          in: query
+          required: false
+          description: Stichtag der Auswertung, einschließlich. Ohne ihn gilt heute.
+          schema:
+            type: string
+            format: date
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -336,6 +462,8 @@ paths:
         Belegdaten nicht dauerhaft. Benötigt den Scope `read:documents`.
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/DocumentId"
       security:
         - taxFirmToken: [read:documents]
@@ -383,6 +511,8 @@ paths:
         - taxFirmToken: [write:comments]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -429,6 +559,8 @@ paths:
         - taxFirmToken: [write:comments]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -475,6 +607,8 @@ paths:
         - taxFirmToken: [write:proposals]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -522,6 +656,8 @@ paths:
         - taxFirmToken: [write:proposals]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -570,6 +706,8 @@ paths:
         - taxFirmToken: [write:coa]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -626,6 +764,8 @@ paths:
         - taxFirmToken: [export:audit]
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "202":
@@ -667,6 +807,8 @@ paths:
         - taxFirmToken: []
       parameters:
         - $ref: "#/components/parameters/ApiVersion"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/UserReference"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -715,17 +857,16 @@ components:
         (DPoP oder mTLS) ist vorgesehen, aber nicht Teil dieser Fassung, siehe
         ADR 0006 im Repository `opengewerk`.
 
-        Die unter `tokenUrl` genannte Adresse ist für die Ausgabe und Erneuerung
-        des Tokens reserviert. Der Verbindungsaufbau selbst läuft über den
-        Einladungscode des Mandanten und ist in dieser Fassung noch nicht als
-        Endpunkt beschrieben.
+        Ausgabe und Erneuerung beschreibt `POST /token`. Am Anfang steht immer ein
+        Einladungscode des Mandanten; von sich aus kann eine Kanzlei keine
+        Verbindung anfragen. Der Flow heißt hier `clientCredentials`, weil OpenAPI
+        für den Tausch eines Codes ohne Anmeldeseite keinen eigenen kennt.
       flows:
         clientCredentials:
           tokenUrl: https://{mandant}/api/kanzlei/v1/token
           scopes:
             read:ledger: Journal, Konten, Salden und offene Posten lesen
             read:documents: Belegbilder und E-Rechnungs-XML lesen
-            read:master: Stammdaten zu Kunden, Lieferanten und Anlagen lesen
             read:periods: Festschreibungsstatus und Werte der Umsatzsteuer-Voranmeldung lesen
             write:comments: Rückfragen und Kommentare an Belegen hinterlassen
             write:proposals: Buchungs- und Kontierungsvorschläge einreichen
@@ -812,6 +953,31 @@ components:
         type: string
         pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+$"
 
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: |
+        Kennung der Anfrage aus dem Protokoll des Hubs. Sie steht als `request_id`
+        im Zugriffsprotokoll des Mandanten, damit sich beide gegeneinander halten
+        lassen. Fehlt sie, vergibt die Instanz eine eigene.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._:-]{8,128}$"
+
+    UserReference:
+      name: X-OpenGewerk-User
+      in: header
+      required: false
+      description: |
+        Kennung des Kanzlei-Mitarbeiters, für den der Hub anfragt. Sie steht als
+        `user_reference` im Zugriffsprotokoll. Kein Name und keine E-Mail-Adresse,
+        der Hub löst die Kennung selbst auf. Bei einem Abruf ohne Mitarbeiter, etwa
+        dem nächtlichen Abgleich, fehlt der Kopf.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -866,6 +1032,76 @@ components:
         Die Nutzlast dieses Endpunkts ist noch nicht festgelegt. Die verbindlichen
         Schemas entstehen unter `schemas/` und werden an dieser Stelle eingehängt,
         sobald sie vorliegen.
+
+    TokenRequest:
+      title: TokenRequest
+      description: Anfrage nach RFC 6749, als Formulardaten
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type:
+          type: string
+          enum: [authorization_code, refresh_token]
+          description: Einen Einladungscode tauschen oder ein Paar erneuern
+        code:
+          type: string
+          maxLength: 200
+          description: Der Einladungscode, Pflicht bei `authorization_code`
+        refresh_token:
+          type: string
+          maxLength: 500
+          description: Der Erneuerungstoken des laufenden Paares, Pflicht bei `refresh_token`
+      oneOf:
+        - title: RedeemInvitation
+          required: [code]
+          properties:
+            grant_type:
+              const: authorization_code
+        - title: RenewToken
+          required: [refresh_token]
+          properties:
+            grant_type:
+              const: refresh_token
+
+    TokenResponse:
+      title: TokenResponse
+      description: Ein Paar aus Zugriffstoken und Erneuerungstoken, beide undurchsichtig
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in, refresh_token, scope]
+      properties:
+        access_token:
+          type: string
+          description: Wird als Bearer-Token gesendet
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: Sekunden, die der Zugriffstoken gilt
+        refresh_token:
+          type: string
+          maxLength: 500
+          description: Holt das nächste Paar
+        scope:
+          type: string
+          description: Die vergebenen Scopes, durch Leerzeichen getrennt
+
+    TokenRefused:
+      title: TokenRefused
+      description: Fehler nach RFC 6749, Abschnitt 5.2
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, invalid_grant, unsupported_grant_type]
+        error_description:
+          type: string
+          description: Beschreibung des Fehlers für Menschen
 
     Error:
       title: Error

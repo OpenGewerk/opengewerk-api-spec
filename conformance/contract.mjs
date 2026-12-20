@@ -44,6 +44,14 @@ export function scopesOf(operation) {
   return entries.flatMap((entry) => Object.values(entry).flat())
 }
 
+/** Whether an operation is answered without a token: the one that hands a token out. */
+export function isPublic(operation) {
+  const entries = operation.security
+  // Both ways OpenAPI has of saying it: no requirement, or one that asks for nothing.
+  return Array.isArray(entries)
+    && (entries.length === 0 || entries.some((entry) => Object.keys(entry).length === 0))
+}
+
 /** Parameters of an operation, every $ref resolved against the components. */
 export function parametersOf(operation) {
   return (operation.parameters ?? []).map((parameter) => {

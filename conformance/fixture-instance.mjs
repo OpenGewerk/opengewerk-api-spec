@@ -17,19 +17,109 @@ import { createServer } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import {
-  contract, operations, parametersOf, scopesOf, declaredScopes, validator, validate,
+  contract, operations, parametersOf, scopesOf, declaredScopes, isPublic, validator, validate,
 } from './contract.mjs'
 
 export const basePath = '/api/kanzlei/v1'
 
 // A token carries its own scopes, so a caller can ask for any set of them
-// without a token endpoint. The contract leaves the handshake open on purpose.
+// without going through the token endpoint first.
 const tokenPrefix = 'fixture.'
 export const fullToken = tokenPrefix + declaredScopes().join(',')
 export const scopelessToken = tokenPrefix
 
 const version = contract.info.version
 const ajv = validator()
+
+// --- the handshake ---------------------------------------------------------
+
+/** Invitations, each spent by its first use. A restart brings them back. */
+export const invitationCodes = [1, 2, 3].map((number) => `FIXTURE-EINLADUNG-000${number}`)
+
+// One entry per connection: the code it came from, the pair in use, the pair
+// handed out and not used yet, and every refresh token that counts no more.
+const connections = []
+const refusals = []
+const refusalsAllowed = 10
+const refusalWindowMs = 10 * 60 * 1000
+
+const plainCode = (code) => code.toUpperCase().replace(/[\s-]/g, '')
+const newPair = () => ({ access: randomUUID(), refresh: randomUUID() })
+const tokens = (pair) => ({
+  status: 200,
+  noStore: true,
+  body: {
+    access_token: pair.access,
+    token_type: 'Bearer',
+    expires_in: 3600,
+    refresh_token: pair.refresh,
+    scope: declaredScopes().join(' '),
+  },
+})
+
+function refuse(error, description) {
+  refusals.push(Date.now())
+
+  return { status: 400, body: { error, error_description: description } }
+}
+
+/** The connection an access token belongs to. Its first use makes a new pair the one in use. */
+function connectionOf(access) {
+  const connection = connections.find(
+    (each) => !each.locked && (each.pair.access === access || each.next?.access === access),
+  )
+  if (connection?.next?.access === access) {
+    connection.dead.add(connection.pair.refresh)
+    connection.pair = connection.next
+    connection.next = undefined
+  }
+  return connection
+}
+
+function issueToken(form) {
+  while (refusals.length > 0 && Date.now() - refusals[0] > refusalWindowMs) refusals.shift()
+  if (refusals.length >= refusalsAllowed) {
+    const seconds = Math.ceil((refusals[0] + refusalWindowMs - Date.now()) / 1000)
+    return {
+      status: 429,
+      retryAfter: Math.max(1, seconds),
+      body: fail('too_many_attempts', 'too many refused attempts'),
+    }
+  }
+
+  const grant = form.get('grant_type')
+  if (grant === 'authorization_code') {
+    const code = form.get('code')
+    if (!code) return refuse('invalid_request', 'the code is missing')
+    const given = invitationCodes.find((each) => plainCode(each) === plainCode(code))
+    const redeemed = connections.find((each) => each.code === given)
+    // Two know the code, and nobody can say which of them is the firm.
+    if (given && redeemed) redeemed.locked = true
+    if (!given || redeemed) {
+      return refuse('invalid_grant', 'the code is unknown, expired or used')
+    }
+    const connection = { code: given, pair: newPair(), dead: new Set() }
+    connections.push(connection)
+    return tokens(connection.pair)
+  }
+  if (grant === 'refresh_token') {
+    const refresh = form.get('refresh_token')
+    if (!refresh) return refuse('invalid_request', 'the refresh token is missing')
+    const copied = connections.find((each) => each.dead.has(refresh))
+    if (copied) copied.locked = true
+    const connection = connections.find(
+      (each) => !each.locked && (each.pair.refresh === refresh || each.next?.refresh === refresh),
+    )
+    if (!connection) return refuse('invalid_grant', 'the refresh token is unknown, expired or used')
+    if (connection.next?.refresh === refresh) connectionOf(connection.next.access)
+    if (connection.next) connection.dead.add(connection.next.refresh)
+    connection.next = newPair()
+    return tokens(connection.next)
+  }
+  return grant
+    ? refuse('unsupported_grant_type', `${grant} is not part of the contract`)
+    : refuse('invalid_request', 'the grant type is missing')
+}
 
 // --- sample payloads -------------------------------------------------------
 
@@ -349,12 +439,17 @@ const endpoints = {
 // Answers already given, so a repeated Idempotency-Key does not create a second record.
 const answered = new Map()
 
-async function readBody(request) {
+async function readText(request) {
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
-  if (chunks.length === 0) return undefined
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function readBody(request) {
+  const text = await readText(request)
+  if (text === '') return undefined
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse(text)
   } catch {
     return undefined
   }
@@ -413,11 +508,16 @@ async function answer(request) {
     return { status: 404, body: fail('not_found', `${request.method} ${path} is not part of the contract`) }
   }
 
+  if (isPublic(match.operation)) return issueToken(new URLSearchParams(await readText(request)))
+
   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
-  if (!token.startsWith(tokenPrefix)) {
+  const connected = connectionOf(token)
+  if (!connected && !token.startsWith(tokenPrefix)) {
     return { status: 401, body: fail('unauthenticated', 'no valid bearer token') }
   }
-  const granted = token.slice(tokenPrefix.length).split(',').filter(Boolean)
+  const granted = connected
+    ? declaredScopes()
+    : token.slice(tokenPrefix.length).split(',').filter(Boolean)
 
   const missing = scopesOf(match.operation).find((scope) => !granted.includes(scope))
   if (missing) {
@@ -475,7 +575,10 @@ function log(request, result) {
     path: request.url,
     status_code: result.status,
     firm_name: 'Fixture-Kanzlei',
-    request_id: randomUUID(),
+    request_id: request.headers['x-request-id'] ?? randomUUID(),
+    ...(request.headers['x-opengewerk-user']
+      ? { user_reference: request.headers['x-opengewerk-user'] }
+      : {}),
     ...(result.missingScope ? { missing_scope: result.missingScope } : {}),
   })
 }
@@ -490,6 +593,8 @@ export async function startFixture(port = 0) {
           'X-OpenGewerk-Api-Version': version,
           'Content-Type': 'application/json; charset=utf-8',
         }
+        if (result.noStore) headers['Cache-Control'] = 'no-store'
+        if (result.retryAfter) headers['Retry-After'] = String(result.retryAfter)
         if (request.method === 'GET' && result.status === 200) {
           const etag = etagFor(result.body)
           headers.ETag = etag
@@ -523,4 +628,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(`OPENGEWERK_BASE_URL=${fixture.baseUrl}`)
   console.log(`OPENGEWERK_TOKEN=${fullToken}`)
   console.log(`OPENGEWERK_TOKEN_WITHOUT_SCOPES=${scopelessToken}`)
+  console.log(`OPENGEWERK_INVITATION_CODES=${invitationCodes.join(',')}`)
 }
