@@ -77,11 +77,42 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci
 
-      - name: Statische Prüfungen ausführen
-        run: npm run test:static
+      - name: Statische Prüfungen mit Testabdeckung ausführen
+        run: npx c8 --clean=false --reporter=none npm run test:static
 
-      - name: Live-Prüfungen gegen die Attrappe ausführen
-        run: npm run test:fixture
+      - name: Live-Prüfungen gegen die Attrappe mit Testabdeckung ausführen
+        run: npx c8 --clean=false --reporter=none npm run test:fixture
+
+      - name: Testabdeckungsbericht erzeugen
+        run: npx c8 report --reporter=cobertura --reporter=text
+
+      - name: Coverage-Artefakt hochladen
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report-javascript
+          path: coverage/cobertura-coverage.xml
+
+  upload-coverage-javascript:
+    name: Testabdeckung hochladen (JavaScript)
+    needs: conformance
+    if: ${{ !cancelled() && needs.conformance.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      code-quality: write
+    steps:
+      - name: Coverage-Artefakt herunterladen
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-report-javascript
+
+      - name: Testabdeckung hochladen
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: cobertura-coverage.xml
+          language: JavaScript
+          label: code-coverage-agent
 
   openapi:
     name: OpenAPI-Definition validieren
