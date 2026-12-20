@@ -69,8 +69,7 @@
     },
     "files": {
       "type": "array",
-      "minItems": 1,
-      "description": "Dateien des Belegs. Mindestens eine, in der Regel das Belegbild.",
+      "description": "Dateien des Belegs, in der Regel das Belegbild. Leer, wenn der Mandant eine Rechnung nur abgetippt hat.",
       "items": {
         "type": "object",
         "additionalProperties": false,

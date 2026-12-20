@@ -21,7 +21,7 @@ Das letzte Ereignis ist der Auslöser für die Fehlende-Belege-Liste im Hub: Ein
 
 ## Zustellung
 
-- **Signierte Payloads.** Jede Auslieferung trägt eine Signatur über den Rohkörper, gebildet mit einem beim Handshake vereinbarten Geheimnis. Der Hub prüft die Signatur, bevor er die Nutzlast auswertet, und verwirft alles, was nicht passt.
+- **Signierte Payloads.** Jede Auslieferung trägt eine Signatur über den Rohkörper, gebildet mit einem Geheimnis, das beide Seiten teilen. Wie sie es und die Adresse des Hubs austauschen, legt der Vertrag noch fest (#25). Der Hub prüft die Signatur, bevor er die Nutzlast auswertet, und verwirft alles, was nicht passt.
 - **Retry mit Backoff.** Antwortet der Hub nicht mit einem Erfolgscode, wird die Zustellung mit wachsendem Abstand wiederholt. Nach Erschöpfung der Versuche gilt das Ereignis als unzustellbar und bleibt im Zustellprotokoll stehen.
 - **Zustellprotokoll.** Das Mandantensystem protokolliert jede Zustellung mit Zeitpunkt, Antwortcode und Anzahl der Versuche. Der Mandant sieht dieses Protokoll in seiner Oberfläche.
 

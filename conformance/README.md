@@ -16,6 +16,8 @@ OPENGEWERK_BASE_URL=https://betrieb.example/api/kanzlei/v1 OPENGEWERK_TOKEN=... 
 
 Für die Prüfung auf einen fehlenden Scope braucht es zusätzlich `OPENGEWERK_TOKEN_WITHOUT_SCOPES`, einen Token ohne Leserechte. Ohne ihn wird genau dieser Test übersprungen, die anderen laufen.
 
+Den Verbindungsaufbau prüft der Live-Teil mit `OPENGEWERK_INVITATION_CODES`: drei Einladungscodes, die noch niemand eingelöst hat, durch Kommas getrennt. Jeder Durchlauf braucht neue, denn die Tests sperren jede dieser Verbindungen am Ende. Scheitert einer davor, bleibt seine Verbindung offen und lässt sich in der Instanz trennen. Zwischen zwei Durchläufen von derselben Adresse müssen zehn Minuten liegen: Ein Durchlauf erzeugt sieben abgelehnte Versuche, und nach zehn antwortet die Instanz mit 429.
+
 ## Die Attrappe
 
 `fixture-instance.mjs` beantwortet den Vertrag, damit der Live-Teil geprüft werden kann,
@@ -27,10 +29,10 @@ die Attrappe mit einem Fehler statt mit Daten; damit kann sie nicht unbemerkt vo
 `../schemas/` abdriften.
 
 Ein Token trägt seine Scopes im Token selbst, etwa `fixture.read:ledger,write:comments`.
-So kann ein Aufrufer sich jede Rechtekombination geben, ohne dass es einen Token-Endpunkt
-gibt; der Verbindungsaufbau ist im Vertrag bewusst offen. Einzeln starten lässt sich die
-Attrappe mit `npm run fixture`, sie druckt dann die drei Umgebungsvariablen, mit denen der
-Live-Teil gegen sie läuft.
+So kann ein Aufrufer sich jede Rechtekombination geben, ohne vorher einen Einladungscode
+einzulösen. Drei Codes hat sie auch, und jeder gilt einmal je Start. Einzeln starten lässt sich
+die Attrappe mit `npm run fixture`, sie druckt dann die vier Umgebungsvariablen, mit denen
+der Live-Teil gegen sie läuft.
 
 **Das ist eine Testattrappe, keine Referenzimplementierung.** Sie speichert nichts, sie
 rechnet nichts, und sie setzt keine fachliche Regel durch. Wer eine Instanz baut, prüft sie
@@ -49,9 +51,9 @@ Zwei Seiten sollen sich testen lassen:
 - Kein Schema erlaubt zusätzliche Felder, nirgends steht `type: number`, jedes Feld auf `_cents` ist `integer`
 - Jedes Schema wird von der OpenAPI-Datei auch wirklich referenziert, es liegt keine Leiche im Ordner
 - Jede Operation verlangt nur Scopes, die im Sicherheitsschema deklariert sind
-- Jede Operation beantwortet fehlende Anmeldung mit 401 und, sofern sie einen Scope verlangt, fehlenden Scope mit 403
+- Nur `POST /token` kommt ohne Token aus; jede andere Operation beantwortet fehlende Anmeldung mit 401 und, sofern sie einen Scope verlangt, fehlenden Scope mit 403
 - Jede Operation beschreibt, womit sie eine nicht auswertbare Anfrage beantwortet: 400
-- Jede schreibende Operation verlangt einen `Idempotency-Key`
+- Jede schreibende Operation verlangt einen `Idempotency-Key`, außer `POST /token`: Ein Code gilt nur einmal, und eine Erneuerung lässt sich ohnehin wiederholen
 - Jede Liste liefert ein `ETag` und beantwortet `If-None-Match` mit 304
 - Die Zuordnung Endpunkt zu Scope stimmt mit `docs/scopes.md` überein, in beide Richtungen
 - `info.version` und die Version in `package.json` laufen nicht auseinander
@@ -67,7 +69,8 @@ Zwei Seiten sollen sich testen lassen:
 - Jede Liste hält die Schemas aus [`../schemas/`](../schemas/) ein, Pflichtfelder und Datentypen inbegriffen
 - ETag: `If-None-Match` mit unverändertem Stand liefert HTTP 304
 - Idempotenz: derselbe `Idempotency-Key` erzeugt keinen zweiten Datensatz
-- Zugriffsprotokoll: jeder Aufruf taucht im Protokoll der eigenen Kanzlei auf
+- Zugriffsprotokoll: jeder Aufruf taucht im Protokoll der eigenen Kanzlei auf, mit der Kennung der Anfrage und des Mitarbeiters aus den Köpfen des Hubs
+- Verbindungsaufbau: eine verlorene Antwort lässt sich wiederholen, auch wenn das Paar davor nie benutzt wurde. Kommt ein eingelöster Code, ein verbrauchter oder ein ersetzter Erneuerungstoken noch einmal, ist die Verbindung gesperrt
 - Die Instanz nennt im Kopf `X-OpenGewerk-Api-Version` die bediente Version, und deren Hauptversion passt zum Vertrag
 - Eine unverträgliche Hauptversion wird mit HTTP 409 beantwortet
 
@@ -82,6 +85,6 @@ Die Tests laufen gegen eine laufende Instanz, deren Basis-URL und Token von auß
 ## Was noch nicht geprüft wird
 
 - **Die Nutzlast des Betriebsprüfungs-Exports**, sie ist noch nicht festgelegt.
-- **Der Verbindungsaufbau** über den Einladungscode. Er läuft heute außerhalb der Spezifikation, nur die Adresse für die Token-Ausgabe ist reserviert.
+- **Was beim Verbinden Zeit braucht oder den Mandanten**: der Ablauf nach 24 Stunden und nach 90 Tagen, das Trennen, und die Grenze für abgelehnte Versuche. Das prüft jede Implementierung in ihren eigenen Tests.
 
 Verbindlich ist und bleibt die OpenAPI-Definition unter [`../openapi/opengewerk-kanzlei-api.yaml`](../openapi/opengewerk-kanzlei-api.yaml). Diese Suite prüft, ob eine Implementierung ihr folgt, sie ersetzt sie nicht.

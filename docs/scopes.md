@@ -2,13 +2,12 @@
 
 Ein Scope ist eine einzelne Berechtigung, die der Mandant seiner Kanzlei erteilt. Vergeben werden sie beim Verbindungsaufbau und sind danach jederzeit einzeln änderbar oder widerrufbar. Lesen ist der Default, Schreiben muss der Mandant bewusst freigeben.
 
-Quelle: Planungskonzept OpenGewerk Kanzlei v1.2, Abschnitt 2.5.
+Quelle: Planungskonzept OpenGewerk Kanzlei v1.3, Abschnitt 2.5.
 
 | Scope | Inhalt | Default |
 | --- | --- | --- |
 | `read:ledger` | Journal, Konten, Salden, OP-Listen | ja |
 | `read:documents` | Belegbilder, E-Rechnungs-XML | ja |
-| `read:master` | Stammdaten Kunden/Lieferanten/Anlagen | ja |
 | `read:periods` | Festschreibungsstatus, USt-VA-Werte | ja |
 | `write:comments` | Rückfragen und Kommentare an Belegen | ja |
 | `write:proposals` | Buchungs-/Kontierungsvorschläge (Mandant bestätigt) | optional |
@@ -31,18 +30,19 @@ Diese Zuordnung steht seit Version 0.2.0 auch in der OpenAPI-Datei selbst: Das S
 | `PUT /coa-profile` | `write:coa` |
 | `POST /audit-export` | `export:audit` |
 | `GET /access-log` | kein zusätzlicher Scope |
+| `POST /token` | kein Token, stattdessen Einladungscode oder Erneuerungstoken |
 
 Zwei Stellen sind in der OpenAPI-Datei bewusst nicht ausdrückbar und stehen nur hier:
 
 - Bei `POST /proposals` verlangt die Datei `write:proposals`. Dass direktes Buchen zusätzlich `write:closing` braucht, hängt vom Inhalt der Anfrage ab und lässt sich in OpenAPI nicht an die Operation binden. Der Server prüft es, der Konformitätstest deckt es als eigenen Fall ab.
 - `GET /access-log` verlangt keinen zusätzlichen Scope, in der Datei steht dort eine leere Scope-Liste. Ein gültiger Token genügt.
 
-Stammdaten nach `read:master` haben in dieser Fassung der Spezifikation noch keinen eigenen Endpunkt. Der Scope ist bereits festgelegt, damit er später nicht nachträglich verlangt werden muss, denn ein zusätzlich verlangter Scope wäre ein Breaking Change.
+Einen Scope für Stammdaten gibt es seit 0.8.0 nicht mehr. Es gab keinen Endpunkt dazu, und ein Mandant hätte etwas freigegeben, das niemand abrufen kann. Name und Nummer eines Geschäftspartners stehen am offenen Posten, am Beleg steht sein Name. Seine Anschrift zeigt das Belegbild, wenn es eines gibt. Braucht der Hub mehr, kommt der Endpunkt mit seinem Scope in einer Nebenversion; für bestehende Verbindungen ändert sich dadurch nichts.
 
 ## Regeln für Implementierer
 
 - Fehlt ein Scope, ist die Antwort HTTP 403 mit dem Namen des fehlenden Scopes im Fehlerobjekt. Nicht HTTP 404, denn die Kanzlei soll den Unterschied zwischen "darf ich nicht" und "gibt es nicht" erkennen.
 - Ein Widerruf wirkt sofort, nicht erst beim nächsten Token-Wechsel.
-- Der Token wird unter der in der OpenAPI-Datei genannten `tokenUrl` ausgegeben und erneuert. Diese Adresse ist reserviert, der Verbindungsaufbau über den Einladungscode ist noch nicht als Endpunkt beschrieben.
+- Der Token wird unter `POST /token` ausgegeben und erneuert, siehe dort: Tausch des Einladungscodes, Laufzeiten, und wann ein altes Paar verfällt.
 - `write:closing` ist im Mandantensystem an den Berufsträger gebunden, nicht an die Kanzlei als Ganzes.
 - Jeder Zugriff wird protokolliert, unabhängig davon, ob er erfolgreich war.
