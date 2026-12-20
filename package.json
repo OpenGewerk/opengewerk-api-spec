@@ -13,6 +13,7 @@
     "test:static": "node --test conformance/static.test.mjs",
     "test:live": "node --test conformance/live.test.mjs",
     "test:fixture": "node conformance/run-live-against-fixture.mjs",
+    "test:coverage": "c8 sh -c \"npm run test:static && npm run test:fixture\"",
     "fixture": "node conformance/fixture-instance.mjs",
     "lint:openapi": "redocly lint openapi/opengewerk-kanzlei-api.yaml"
   },
@@ -20,6 +21,11 @@
     "@redocly/cli": "^2.53.3",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
+    "c8": "^12.0.0",
     "js-yaml": "^5.4.2"
+  },
+  "overrides": {
+    "glob": "^15.0.9",
+    "minimatch": "^11.0.19"
   }
 }

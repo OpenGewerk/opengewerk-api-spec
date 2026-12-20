@@ -11,6 +11,7 @@ npm install
 npm test                 # beides, live wird übersprungen
 npm run test:static      # nur die statischen Prüfungen
 npm run test:fixture     # der Live-Teil gegen die mitgelieferte Attrappe
+npm run test:coverage    # statische Prüfungen und Live-Teil mit Testabdeckung (Cobertura unter coverage/)
 OPENGEWERK_BASE_URL=https://betrieb.example/api/kanzlei/v1 OPENGEWERK_TOKEN=...   npm run test:live
 ```
 

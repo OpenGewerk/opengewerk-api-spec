@@ -36,3 +36,7 @@ build/
 # Betriebssystem
 .DS_Store
 Thumbs.db
+
+# Testabdeckung
+coverage/
+.nyc_output/

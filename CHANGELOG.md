@@ -9,6 +9,10 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 ### Hinzugefügt
 
+- Testabdeckung für die Konformitätstests: `npm run test:coverage` führt die statischen
+  Prüfungen und den Live-Teil gegen die Attrappe mit `c8` aus und schreibt einen Cobertura-
+  Bericht nach `coverage/`. Der CI-Job "Konformitätstests" lädt diesen Bericht hoch, damit
+  Pull Requests ihre Abdeckung sehen
 - Jeder Push auf `main`, jeder Tag und jedes Löschen eines Zweigs wird nach Codeberg gespiegelt
   (codeberg.org/OpenGewerk), über einen Deploy Key nur für dieses Repository. Warum: der Code soll
   auch außerhalb von GitHub liegen; GitHub bleibt die Quelle, auf Codeberg wird nichts gepflegt.
