@@ -24,7 +24,7 @@ permissions: {}
 jobs:
   security-review:
     name: Security-Review
-    uses: OpenGewerk/.github/.github/workflows/security-review.yml@c7d92cefaaf553f5d18dd86f35fd2062f2bfd8bb # main
+    uses: OpenGewerk/.github/.github/workflows/security-review.yml@ad78574bf151c9f8671c5604dc191242a13414c1 # main
     # checks for the check run with the result, issues for the issues a pull
     # request closes, which the review measures it against, and contents:
     # write for the job that publishes, which closes the threads of earlier
