@@ -1,5 +1,11 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # The settings of this repository for CodeRabbit, the same on a pull request and in
-# the CLI run before a push. This repository sets nothing of its own: everything
-# comes from the defaults of the organization (inheritance), which both read.
+# the CLI run before a push. Everything else comes from the defaults of the
+# organization (inheritance), which both read as well.
 inheritance: true
+reviews:
+  auto_review:
+    # Version bumps of Dependabot: the checks of the repository and the security
+    # review before the merge look at them. "@coderabbitai review" still asks for one.
+    ignore_usernames:
+      - dependabot[bot]
