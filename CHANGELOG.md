@@ -32,6 +32,11 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 ### Geändert
 
+- Das Security-Review startet nur noch über `pull_request` (opengewerk/opengewerk#1526). Warum: GitHub sperrt
+  `pull_request_target` in öffentlichen Repositories seit Dezember, und jeder Push an einen Pull
+  Request hinterließ deshalb unter „Actions“ einen roten Lauf, der gar nicht erst begann. An den
+  Reviews ändert sich nichts: Pull Requests von außen und von Dependabot werden wie bisher vor dem
+  Merge lokal geprüft.
 - CodeRabbit prüft Pull Requests von Dependabot nicht mehr von selbst (`.coderabbit.yaml`).
   Warum: Ein Versionssprung bringt ihm nichts zu prüfen und belegt nur sein Kontingent; bisher
   hat es Bots von sich aus ausgelassen, seit Ende Dezember nicht mehr. Die CI und das
